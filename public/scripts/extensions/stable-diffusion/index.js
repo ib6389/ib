@@ -44,7 +44,7 @@ import {
 import { getMessageTimeStamp, humanizedDateTime } from '../../RossAscends-mods.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { getNovelAnlas, getNovelUnlimitedImageGeneration, loadNovelSubscriptionData } from '../../nai-settings.js';
-import { getMultimodalCaption } from '../shared.js';
+import { getMultimodalCaption, ConnectionManagerRequestService } from '../shared.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import {
@@ -281,6 +281,11 @@ const defaultSettings = {
     free_extend: false,
     function_tool: false,
     minimal_prompt_processing: false,
+
+    // Use a Connection Manager profile (different model/preset/endpoint) for the LLM
+    // step that turns the chat context into an SD prompt. Off → uses the main API.
+    use_connection_profile: false,
+    connectionProfileId: '',
 
     prompts: promptTemplates,
 
@@ -545,6 +550,8 @@ async function loadSettings() {
     $('#sd_comfy_runpod_url').val(extension_settings.sd.comfy_runpod_url);
     $('#sd_snap').prop('checked', extension_settings.sd.snap);
     $('#sd_minimal_prompt_processing').prop('checked', extension_settings.sd.minimal_prompt_processing);
+    $('#sd_use_connection_profile').prop('checked', !!extension_settings.sd.use_connection_profile);
+    $('#sd_connection_profile_block').toggle(!!extension_settings.sd.use_connection_profile);
     $('#sd_clip_skip').val(extension_settings.sd.clip_skip);
     $('#sd_clip_skip_value').val(extension_settings.sd.clip_skip);
     $('#sd_seed').val(extension_settings.sd.seed);
@@ -669,6 +676,13 @@ function onSnapInput() {
 
 function onMinimalPromptProcessing() {
     extension_settings.sd.minimal_prompt_processing = !!$(this).prop('checked');
+    saveSettingsDebounced();
+}
+
+function onUseConnectionProfile() {
+    const checked = !!$(this).prop('checked');
+    extension_settings.sd.use_connection_profile = checked;
+    $('#sd_connection_profile_block').toggle(checked);
     saveSettingsDebounced();
 }
 
@@ -3285,13 +3299,49 @@ function getUserAvatarUrl() {
 }
 
 /**
- * Generates a prompt using the main LLM API.
+ * Generates a prompt using either the main LLM API (default) or a Connection Profile
+ * (when use_connection_profile is enabled in settings — sends via
+ * ConnectionManagerRequestService so the request goes against the chosen profile's
+ * model/preset/endpoint instead of the global one).
  * @param {string} quietPrompt - The prompt to use for the image generation.
  * @returns {Promise<string>} - A promise that resolves when the prompt generation completes.
  */
 async function generatePrompt(quietPrompt) {
     const toast = toastr.info('Generating image prompt with an LLM...', 'Image Generation');
-    const reply = await generateQuietPrompt({ quietPrompt });
+    let reply;
+    if (extension_settings.sd.use_connection_profile && extension_settings.sd.connectionProfileId) {
+        // Run the standard Generate('quiet') prompt builder in dryRun mode, capture the
+        // assembled prompt via the ready-events, then send via the chosen connection profile.
+        // This reuses the *exact same* prompt-build logic as the main-API path (prompt manager,
+        // chat history, persona, scenario, world info, instruct/preset of the calling chat,
+        // etc.) — we only redirect the final API request to a different model/endpoint.
+        let capturedChat = null;
+        let capturedTextPrompt = null;
+        const onChatReady = (eventData) => { capturedChat = eventData.chat; };
+        const onTextReady = (eventData) => { capturedTextPrompt = eventData.prompt; };
+        eventSource.once(event_types.CHAT_COMPLETION_PROMPT_READY, onChatReady);
+        eventSource.once(event_types.GENERATE_AFTER_COMBINE_PROMPTS, onTextReady);
+        try {
+            await getContext().generate('quiet', { quiet_prompt: quietPrompt }, /* dryRun */ true);
+        } finally {
+            eventSource.removeListener(event_types.CHAT_COMPLETION_PROMPT_READY, onChatReady);
+            eventSource.removeListener(event_types.GENERATE_AFTER_COMBINE_PROMPTS, onTextReady);
+        }
+        const builtPrompt = capturedChat || capturedTextPrompt;
+        if (!builtPrompt) {
+            toastr.clear(toast);
+            toastr.error('Could not assemble prompt for image generation via connection profile.', 'Image Generation');
+            throw new Error('Prompt assembly failed.');
+        }
+        const result = await ConnectionManagerRequestService.sendRequest(
+            extension_settings.sd.connectionProfileId,
+            builtPrompt,
+            512,
+        );
+        reply = result.content || '';
+    } else {
+        reply = await generateQuietPrompt({ quietPrompt });
+    }
     const processedReply = processReply(reply);
     toastr.clear(toast);
 
@@ -5867,6 +5917,19 @@ export async function init() {
     $('#sd_multimodal_captioning').on('input', onMultimodalCaptioningInput);
     $('#sd_snap').on('input', onSnapInput);
     $('#sd_minimal_prompt_processing').on('input', onMinimalPromptProcessing);
+    $('#sd_use_connection_profile').on('input', onUseConnectionProfile);
+    try {
+        ConnectionManagerRequestService.handleDropdown(
+            '#sd_connection_profile',
+            extension_settings.sd.connectionProfileId,
+            (profile) => {
+                extension_settings.sd.connectionProfileId = profile?.id ?? '';
+                saveSettingsDebounced();
+            },
+        );
+    } catch (e) {
+        console.warn('[sd] connection-manager unavailable, profile prompt-gen disabled', e);
+    }
     $('#sd_clip_skip').on('input', onClipSkipInput);
     $('#sd_seed').on('input', onSeedInput);
     $('#sd_character_prompt_share').on('input', onCharacterPromptShareInput);
