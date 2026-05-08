@@ -478,15 +478,51 @@ export const OPENAI_REASONING_EFFORT_MODELS = [
     'gpt-5.2',
     'gpt-5.2-2025-12-11',
     'gpt-5.2-chat-latest',
+    'gpt-5.2-codex',
     'gpt-5.3-chat-latest',
+    'gpt-5.3-codex',
     'gpt-5.4',
     'gpt-5.4-2026-03-05',
     'gpt-5.4-mini',
     'gpt-5.4-mini-2026-03-17',
     'gpt-5.4-nano',
     'gpt-5.4-nano-2026-03-17',
+    'gpt-5.4-pro',
+    'gpt-5.4-pro-2026-03-05',
     'gpt-5.5',
     'gpt-5.5-2026-04-23',
+];
+
+export const OPENAI_XHIGH_REASONING_EFFORT_MODELS = [
+    'gpt-5.2',
+    'gpt-5.2-2025-12-11',
+    'gpt-5.2-chat-latest',
+    'gpt-5.2-codex',
+    'gpt-5.3-codex',
+    'gpt-5.4',
+    'gpt-5.4-2026-03-05',
+    'gpt-5.4-mini',
+    'gpt-5.4-mini-2026-03-17',
+    'gpt-5.4-nano',
+    'gpt-5.4-nano-2026-03-17',
+    'gpt-5.4-pro',
+    'gpt-5.4-pro-2026-03-05',
+    'gpt-5.5',
+    'gpt-5.5-2026-04-23',
+];
+
+export const OPENROUTER_OPENAI_XHIGH_REASONING_EFFORT_MODELS = [
+    'openai/gpt-5.2',
+    'openai/gpt-5.2-codex',
+    'openai/gpt-5.2-pro',
+    'openai/gpt-5.3-codex',
+    'openai/gpt-5.4',
+    'openai/gpt-5.4-image-2',
+    'openai/gpt-5.4-mini',
+    'openai/gpt-5.4-nano',
+    'openai/gpt-5.4-pro',
+    'openai/gpt-5.5',
+    'openai/gpt-5.5-pro',
 ];
 
 export const OPENAI_REASONING_EFFORT_MAP = {
@@ -500,6 +536,40 @@ export const OPENAI_REASONING_EFFORT_MAP = {
 export const OPENAI_FIXED_REASONING_EFFORT = {
     'gpt-5.3-chat-latest': 'medium',
 };
+
+/**
+ * @param {string} model Model name
+ * @param {string} reasoningEffort Reasoning effort
+ * @returns {string|undefined} Reasoning effort supported by OpenAI
+ */
+export function getOpenAIReasoningEffort(model, reasoningEffort) {
+    if (!OPENAI_REASONING_EFFORT_MODELS.includes(model)) {
+        return undefined;
+    }
+
+    if (OPENAI_FIXED_REASONING_EFFORT[model]) {
+        return OPENAI_FIXED_REASONING_EFFORT[model];
+    }
+
+    if (reasoningEffort === 'max') {
+        return OPENAI_XHIGH_REASONING_EFFORT_MODELS.includes(model) ? 'xhigh' : 'high';
+    }
+
+    return OPENAI_REASONING_EFFORT_MAP[reasoningEffort] ?? reasoningEffort;
+}
+
+/**
+ * @param {string} model Model name
+ * @param {string} reasoningEffort Reasoning effort
+ * @returns {string} Reasoning effort supported by OpenRouter
+ */
+export function getOpenRouterReasoningEffort(model, reasoningEffort) {
+    if (reasoningEffort === 'max') {
+        return OPENROUTER_OPENAI_XHIGH_REASONING_EFFORT_MODELS.includes(model) ? 'xhigh' : 'high';
+    }
+
+    return reasoningEffort;
+}
 
 export const NANOGPT_REASONING_EFFORT_MAP = {
     min: 'none',

@@ -2594,6 +2594,9 @@ function getReasoningEffort(settings = null, model = null) {
 
                 return reasoning_effort_types.low;
             case reasoning_effort_types.max:
+                if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI, chat_completion_sources.OPENROUTER].includes(settings.chat_completion_source)) {
+                    return reasoning_effort_types.max;
+                }
                 return reasoning_effort_types.high;
             default:
                 return settings.reasoning_effort;
